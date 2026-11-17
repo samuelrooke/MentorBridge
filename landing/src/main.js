@@ -469,6 +469,39 @@ window.matchMedia('(min-width: 64rem)').addEventListener('change', (event) => {
   if (event.matches) setMenu(false)
 })
 
+// ---- Motion: blocks fade up as they scroll into view; a light follows the mouse on cards ----
+// Only with motion allowed. The classes are added here, so without JavaScript everything shows.
+// Blocks already on screen when the page opens are left alone, so nothing flickers.
+const REVEAL = [
+  '.section-head', '.section .h2', '.audience', '.features li', '.how-photo', '.next-steps',
+  '.faq details', '.form-card', '.contrast-pain', '.contrast-gain', '.mockup-panel', '.avatar',
+].join(', ')
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue
+      entry.target.classList.add('is-visible')
+      observer.unobserve(entry.target)
+    }
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.12 })
+  for (const el of document.querySelectorAll(REVEAL)) {
+    if (el.closest('.hero') || el.parentElement?.closest('.reveal')) continue
+    if (el.getBoundingClientRect().top < window.innerHeight * 0.9) continue
+    // Siblings arrive one after another.
+    const index = [...el.parentElement.children].filter((child) => child.matches(REVEAL)).indexOf(el)
+    el.style.setProperty('--reveal-delay', `${Math.min(index, 4) * 0.09}s`)
+    el.classList.add('reveal')
+    observer.observe(el)
+  }
+}
+for (const card of document.querySelectorAll('.audience')) {
+  card.addEventListener('pointermove', (event) => {
+    const box = card.getBoundingClientRect()
+    card.style.setProperty('--mx', `${event.clientX - box.left}px`)
+    card.style.setProperty('--my', `${event.clientY - box.top}px`)
+  })
+}
+
 // ---- Log in: the button goes to the platform app ----
 // The HTML links to /login on mentorbridge.nl (landing/vercel.json forwards it to the app).
 // VITE_APP_URL overrides it, e.g. http://localhost:5173 when running locally.

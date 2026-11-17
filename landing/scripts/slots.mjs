@@ -26,6 +26,29 @@ const CARD_SIZES = '(min-width: 1280px) 340px, (min-width: 768px) 30vw, calc(100
 const HERO_SIZES = '(min-width: 1280px) 690px, (min-width: 1024px) 55vw, calc(100vw - 32px)'
 
 export const SLOTS = {
+  'how-it-works': {
+    where: 'Front page, "How MentorBridge works", under the intro',
+    ratio: [3, 2],
+    widths: [720, 1080],
+    sizes: '(min-width: 1280px) 560px, (min-width: 1024px) 45vw, calc(100vw - 32px)',
+    className: 'how-photo',
+    alt: 'Silhouettes at sunset: a person in a hard hat on a slope reaches down to help another person climb up.',
+    position: 'centre',
+    fallback: null,
+  },
+  'home-hero': {
+    where: 'Front page hero',
+    ratio: [4, 3],
+    widths: [720, 1080, 1440],
+    sizes: HERO_SIZES,
+    className: 'hero-photo',
+    alt: 'Two professionals in conversation at a table, with a laptop and a cup of coffee.',
+    // The original is 3:2; cropping to 4:3 from the centre keeps both people and the laptop in.
+    position: 'centre',
+    jpg: true,
+    eager: true,
+    fallback: { photo: 'match', alt: 'A handshake between an experienced professional and a young person.' },
+  },
   'students-card': {
     where: 'Front page, "I\'m a student" card',
     ratio: [4, 3],

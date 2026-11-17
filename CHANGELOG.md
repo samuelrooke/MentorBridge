@@ -34,6 +34,8 @@ All notable changes to MentorBridge. The format follows [Keep a Changelog](https
 - Image slots for the front page cards and the mentor and organization heroes, filled from `docs/images-src/` with `npm run images -w landing` (uses sharp). Until a slot has its own image it shows a team photo or a placeholder. See `docs/images.md`.
 - The mentor and companies pages have a 3-step photo slideshow, like the student page (Pexels photos).
 - Photos on the three front page cards: a student, a mentor and a company (stock photos, sources in `docs/images.md`).
+- New front page hero photo (two professionals at a table) and a sunset photo under "How MentorBridge works" (image slots `home-hero` and `how-it-works`).
+- More movement on the landing site: the hero text and photo arrive one after another with a warm glow behind the photo, the underline draws itself, blocks fade up as they scroll into view, group cards lift with a light that follows the mouse, a gold line joins the "How it works" steps, the dark sections have a slow glow and the main buttons a light sweep. With "reduce motion" on, nothing moves.
 - Link preview images in English and Dutch (`npm run og -w landing`), rendered from an HTML template.
 - Photos load as WebP in three sizes, with the first photo on each page loaded first.
 - The header and footer logo is a 112 px version (8 KB instead of 293 KB), with proper 32 px and 180 px favicons.
