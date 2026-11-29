@@ -30,7 +30,7 @@ Create three Vercel projects from this repository, each with its own **Root Dire
 
 | Project | Root Directory | Environment variables |
 | --- | --- | --- |
-| API | `server` | `NODE_ENV=production`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLIENT_ORIGIN`, `LANDING_ORIGIN` |
+| API | `server` | `NODE_ENV=production`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `CLIENT_ORIGIN`, `LANDING_ORIGIN`, optional `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` (internship leads) |
 | Landing page | `landing` | `VITE_API_URL` |
 | Platform app | `client` | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL` |
 
@@ -39,7 +39,7 @@ Create three Vercel projects from this repository, each with its own **Root Dire
 3. Set `LANDING_ORIGIN` and `CLIENT_ORIGIN` on the API to their two URLs and redeploy it. In production, CORS only allows these two.
 4. In Supabase, under **Authentication → URL Configuration**, set the Site URL to `https://mentorbridge.nl` and add `https://mentorbridge.nl/**` under Redirect URLs, so account emails link back to the site.
 
-**One domain.** Visitors only ever see https://mentorbridge.nl. The landing project forwards the app's paths (`/login`, `/dashboard`, `/profile`, `/schedule`, `/messages`, `/matching`, `/account`, `/admin`, `/reset-password`, `/auth/confirm` and the app's files under `/app-assets/`) to the `client` project, see `landing/vercel.json`. When the app gets a new top-level page, add its path there too. Deploy the `client` project before the landing project when both change, so the forwarded files exist.
+**One domain.** Visitors only ever see https://mentorbridge.nl. The landing project forwards the app's paths (`/login`, `/dashboard`, `/profile`, `/schedule`, `/messages`, `/matching`, `/account`, `/admin`, `/learn` and everything under it, `/internships`, `/reset-password`, `/auth/confirm` and the app's files under `/app-assets/`) to the `client` project, see `landing/vercel.json`. When the app gets a new top-level page, add its path there too. Deploy the `client` project before the landing project when both change, so the forwarded files exist.
 
 `VITE_` variables are built into the page, so redeploy after changing them.
 
@@ -63,7 +63,15 @@ Migration `0012_admin_full_access.sql` lets admins use Schedule and Messages for
 
 **Messaging, reports and reviews.** Migration `0013_messaging_reports.sql` adds pictures (bucket `message-attachments`), replies, edits, reactions, deleted messages, "seen" for both people, and reports. Migration `0014_session_reviews.sql` adds session reviews and makes companies need consent to see profiles. **Apply 0012, 0013 and 0014 before deploying this version**: the Messages page reads the new columns. Editing and deleting go through `POST /api/messages/:id/edit` and `/unsend` (own message, within an hour); admins delete with `DELETE /api/admin/messages/:id`.
 
-**Admin dashboard.** Admins get the admin dashboard on `/dashboard` (overview, users, matches, waiting list, contact). Most of it goes through `/api/admin/*` on the API, which needs the service-role key. "View as" in the top bar shows the platform as any student, mentor or company.
+**Matching.** Migration `0015_matching_fields.sql` adds the structured profile answers the match score uses (sector, skills, free time, meeting format, region, languages, mentor maximum). Migration `0016_niches_and_match_answers.sql` adds niches, the mentor's "Show me to students" switch, and on each match its score, reasons and who accepted. **Apply 0015 and 0016 before deploying this version**: the profile, Matching and admin pages read the new columns. How the score works and how to tune it: `docs/matching.md`. Students choose a mentor with `GET /api/matching/options` and `POST /api/matching/choose`; both people answer with `POST /api/matching/:id/respond`.
+
+**Learn.** `/learn` has a page per focus sector (ICT, healthcare, engineering) with niches, tips, learning links and guides, and `/learn/guides` has the mentor guide and a walkthrough per role. The content is in `client/src/content/`. The public versions are `landing/ict/`, `landing/healthcare/` and `landing/engineering/`.
+
+**Internship leads.** `/internships` (mentors and admins) searches recent internships through the Adzuna API (`server/src/internships.js`). It needs `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` from https://developer.adzuna.com. Results are kept for 30 minutes, and each person can search 30 times an hour. The free test key only allows a few calls, so the team needs to choose an Adzuna plan before mentors use it.
+
+**Waiting list to account.** When someone from the waiting list creates an account with the same email, their waiting list answers (sector, skills, free time, hours) start their profile. The admin Waiting list tab shows who already has an account.
+
+**Admin dashboard.** Admins get the admin dashboard on `/dashboard` (overview, users, matches with supply and demand, match quality, reports, waiting list, contact). Most of it goes through `/api/admin/*` on the API, which needs the service-role key. "View as" in the top bar shows the platform as any student, mentor or company.
 
 **Sign-up.** `POST /api/signup` (used by the landing form and the platform's Create account) creates the account already confirmed and returns a one-time login for `/auth/confirm`, so no email is sent.
 

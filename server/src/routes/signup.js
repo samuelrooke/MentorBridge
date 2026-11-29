@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { supabaseAdmin } from '../supabase.js'
+import { carryOverWaitlist } from '../waitlist.js'
 
 // Account creation for the landing page and the platform's sign-up form.
 //
@@ -105,6 +106,9 @@ router.post('/', async (req, res) => {
   if (value.company) {
     await supabaseAdmin.from('company_profiles').upsert({ id: created.data.user.id, organisation_name: value.company })
   }
+
+  // Waiting list answers start the profile, so people don't answer the same questions twice.
+  await carryOverWaitlist(created.data.user.id, value.email, value.role)
 
   // One-time login for the new account. generateLink doesn't send an email.
   const link = await supabaseAdmin.auth.admin.generateLink({ type: 'magiclink', email: value.email })

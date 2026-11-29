@@ -17,6 +17,8 @@ export function sourceOf(request) {
   return 'direct'
 }
 
+export const WAITING_LONG_DAYS = 5
+
 export function summarizeOverview({ users = [], profiles = [], matches = [], sessions = [], messages = [], waitlist = [], contact = [], reports = [], reviews = [] }, now = Date.now()) {
   const roleOf = new Map(profiles.map((p) => [p.id, p.role]))
   const byRole = { student: 0, mentor: 0, company: 0, admin: 0 }
@@ -55,6 +57,8 @@ export function summarizeOverview({ users = [], profiles = [], matches = [], ses
       total: matches.length,
       byStatus: Object.fromEntries(['proposed', 'active', 'completed', 'cancelled'].map((s) => [s, count(matches, (m) => m.status === s)])),
       studentsWithoutMatch: unmatched('student'),
+      // Requests nobody has answered for a while: the team can nudge the mentor or match by hand.
+      waitingLong: count(matches, (m) => m.status === 'proposed' && now - new Date(m.created_at).getTime() > WAITING_LONG_DAYS * DAY),
       mentorsWithoutMatch: unmatched('mentor'),
     },
     sessions: {
@@ -121,4 +125,74 @@ export function recentActivity({ users = [], profiles = [], waitlist = [], conta
     ...contact.map((c) => ({ type: 'contact', at: c.created_at, label: c.name || c.email, detail: 'contact form' })),
   ]
   return events.filter((e) => e.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit)
+}
+
+// Match quality: matches grouped by the score they were made with, and how they turned out.
+// With few matches the numbers say little, so each band says how many matches it is based on.
+export const SCORE_BANDS = [
+  { label: '85-100', min: 85, max: 100 },
+  { label: '70-84', min: 70, max: 84 },
+  { label: '50-69', min: 50, max: 69 },
+  { label: '0-49', min: 0, max: 49 },
+]
+export const ENOUGH_MATCHES = 10
+
+export function summarizeMatchQuality({ matches = [], reviews = [], sessions = [] }, now = Date.now()) {
+  const reviewsOf = new Map()
+  for (const review of reviews) reviewsOf.set(review.match_id, [...(reviewsOf.get(review.match_id) ?? []), review])
+  const heldOf = new Map()
+  for (const session of sessions) {
+    if (new Date(session.starts_at).getTime() <= now) heldOf.set(session.match_id, (heldOf.get(session.match_id) ?? 0) + 1)
+  }
+  const average = (values) => (values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : null)
+  const share = (part, whole) => (whole ? Math.round((part / whole) * 100) : null)
+
+  const bands = SCORE_BANDS.map((band) => {
+    const inBand = matches.filter((m) => m.match_score !== null && m.match_score !== undefined && m.match_score >= band.min && m.match_score <= band.max)
+    const bandReviews = inBand.flatMap((m) => reviewsOf.get(m.id) ?? [])
+    const held = bandReviews.filter((r) => r.took_place)
+    return {
+      label: band.label,
+      matches: inBand.length,
+      declined: share(inBand.filter((m) => m.declined_at).length, inBand.length),
+      sessions: inBand.reduce((total, m) => total + (heldOf.get(m.id) ?? 0), 0),
+      reviews: bandReviews.length,
+      averageRating: average(held.map((r) => r.rating).filter((r) => typeof r === 'number')),
+      noShows: share(bandReviews.length - held.length, bandReviews.length),
+      enough: inBand.length >= ENOUGH_MATCHES,
+    }
+  })
+  return {
+    bands,
+    unscored: matches.filter((m) => m.match_score === null || m.match_score === undefined).length,
+    byOrigin: {
+      student: matches.filter((m) => m.proposed_by === 'student').length,
+      admin: matches.filter((m) => m.proposed_by === 'admin').length,
+    },
+  }
+}
+
+// Supply and demand per focus sector and niche: students still looking for a mentor against listed
+// mentors who still have room. Shows where the team should look for more mentors.
+export function summarizeSupply({ students = [], mentors = [], matches = [] }, niches = {}, defaultMax = 2) {
+  const open = matches.filter((m) => m.status === 'active' || m.status === 'proposed')
+  const busyStudents = new Set(open.map((m) => m.student_id))
+  const load = new Map()
+  for (const m of open) load.set(m.mentor_id, (load.get(m.mentor_id) ?? 0) + 1)
+  const looking = students.filter((s) => !busyStudents.has(s.id))
+  const available = mentors.filter((m) => m.listed !== false && (load.get(m.id) ?? 0) < (m.max_students ?? defaultMax))
+  return Object.entries(niches).map(([sector, sectorNiches]) => {
+    const sectorStudents = looking.filter((s) => s.sector === sector)
+    const sectorMentors = available.filter((m) => m.sector === sector)
+    return {
+      sector,
+      students: sectorStudents.length,
+      mentors: sectorMentors.length,
+      niches: Object.keys(sectorNiches).map((niche) => ({
+        niche,
+        students: sectorStudents.filter((s) => (s.niches ?? []).includes(niche)).length,
+        mentors: sectorMentors.filter((m) => (m.niches ?? []).includes(niche)).length,
+      })).filter((row) => row.students || row.mentors),
+    }
+  })
 }
