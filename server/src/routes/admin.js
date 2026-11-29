@@ -1,7 +1,9 @@
 import { Router } from 'express'
 import { ROLES, allUsers, confirmEmail, deleteAccount, setRole } from '../accounts.js'
-import { matchesWithActivity, recentActivity, summarizeOverview } from '../adminStats.js'
-import { findKeywordMatches } from '../matching.js'
+import { matchesWithActivity, recentActivity, summarizeMatchQuality, summarizeOverview, summarizeSupply } from '../adminStats.js'
+import { loadMatchingData } from '../matchData.js'
+import { DEFAULT_MAX_STUDENTS, scorePair, suggestMatches } from '../matching.js'
+import { NICHES } from '../sectors.js'
 import { deleteMessage } from '../messages.js'
 import { companyOverview } from './company.js'
 import { requireAuth, requireRole } from '../middleware/auth.js'
@@ -33,7 +35,7 @@ async function loadAll() {
   const [users, profiles, matches, sessions, messages, waitlist, contact, reports, reviews] = await Promise.all([
     allUsers(supabaseAdmin),
     rows('profiles', 'id, role, full_name, email, created_at'),
-    rows('matches', 'id, student_id, mentor_id, company_id, status, created_at'),
+    rows('matches', 'id, student_id, mentor_id, company_id, status, created_at, match_score, proposed_by, student_accepted_at, mentor_accepted_at'),
     rows('sessions', 'id, match_id, starts_at'),
     rows('messages', 'id, match_id, created_at'),
     rows('pilot_requests'),
@@ -146,29 +148,40 @@ router.get('/matches', async (_req, res) => {
   }
 })
 
-// Student and mentor pairs that share keywords and aren't matched yet.
+// Student and mentor pairs that pass the filters, with their score and reasons (server/src/matching.js).
 router.get('/suggestions', async (_req, res) => {
   try {
-    const [profiles, students, mentors, matches] = await Promise.all([
-      rows('profiles', 'id, role, full_name, email'),
-      rows('student_profiles', 'id, field_of_study, internship_type, interests, learning_goals'),
-      rows('mentor_profiles', 'id, expertise'),
-      rows('matches', 'student_id, mentor_id, status'),
-    ])
-    const profileOf = new Map(profiles.map((p) => [p.id, p]))
-    const taken = new Set(matches.filter((m) => m.status !== 'cancelled').map((m) => `${m.student_id}:${m.mentor_id}`))
-    const suggestions = findKeywordMatches(
-      students.filter((s) => profileOf.get(s.id)?.role === 'student'),
-      mentors.filter((m) => profileOf.get(m.id)?.role === 'mentor'),
-    )
-      .filter((s) => !taken.has(`${s.student_id}:${s.mentor_id}`))
+    const { students, mentors, matches, profileOf } = await loadMatchingData()
+    const suggestions = suggestMatches(students, mentors, matches)
       .map((s) => ({
         ...s,
         student_name: profileOf.get(s.student_id)?.full_name || profileOf.get(s.student_id)?.email,
         mentor_name: profileOf.get(s.mentor_id)?.full_name || profileOf.get(s.mentor_id)?.email,
       }))
-      .sort((a, b) => b.keywords.length - a.keywords.length)
     res.json(suggestions)
+  } catch (error) {
+    fail(res, error)
+  }
+})
+
+// Students looking for a mentor against mentors with room, per focus sector and niche.
+router.get('/supply', async (_req, res) => {
+  try {
+    res.json(summarizeSupply(await loadMatchingData(), NICHES, DEFAULT_MAX_STUDENTS))
+  } catch (error) {
+    fail(res, error)
+  }
+})
+
+// How matches with a higher score turned out: session ratings, no-shows and declines per score band.
+router.get('/match-quality', async (_req, res) => {
+  try {
+    const [matches, reviews, sessions] = await Promise.all([
+      rows('matches', 'id, status, match_score, proposed_by, declined_at'),
+      rows('session_reviews', 'match_id, took_place, rating'),
+      rows('sessions', 'match_id, starts_at'),
+    ])
+    res.json(summarizeMatchQuality({ matches, reviews, sessions }))
   } catch (error) {
     fail(res, error)
   }
@@ -181,9 +194,21 @@ router.post('/matches', async (req, res) => {
   }
   if (company_id !== null && !UUID.test(company_id)) return res.status(400).json({ error: 'Unknown company.' })
   if (!MATCH_STATUSES.includes(status)) return res.status(400).json({ error: 'Unknown status.' })
+  // Keep the score the match was made with, for the "Match quality" tab.
+  let scored = null
+  try {
+    const { students, mentors } = await loadMatchingData({ studentId: student_id })
+    const mentor = mentors.find((m) => m.id === mentor_id)
+    if (students[0] && mentor) scored = scorePair(students[0], mentor)
+  } catch {
+    // A match without a score is still a match.
+  }
   const { data, error } = await supabaseAdmin
     .from('matches')
-    .insert({ student_id, mentor_id, company_id, status, created_by: req.user.id })
+    .insert({
+      student_id, mentor_id, company_id, status, created_by: req.user.id, proposed_by: 'admin',
+      match_score: scored?.score ?? null, match_reasons: scored?.reasons ?? null,
+    })
     .select()
     .single()
   if (error) return res.status(400).json({ error: error.message })
@@ -296,8 +321,12 @@ router.patch('/reports/:id', async (req, res) => {
 
 router.get('/waitlist', async (_req, res) => {
   try {
-    const data = await rows('pilot_requests')
-    res.json(data.sort((a, b) => b.created_at.localeCompare(a.created_at)))
+    const [data, profiles] = await Promise.all([rows('pilot_requests'), rows('profiles', 'email')])
+    // Who has created an account since, so the team knows who still needs an invitation.
+    const accounts = new Set(profiles.map((p) => (p.email ?? '').toLowerCase()))
+    res.json(data
+      .map((row) => ({ ...row, has_account: accounts.has(row.email.toLowerCase()) }))
+      .sort((a, b) => b.created_at.localeCompare(a.created_at)))
   } catch (error) {
     fail(res, error)
   }

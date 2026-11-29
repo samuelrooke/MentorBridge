@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useOutletContext } from 'react-router-dom'
+import DashboardExtras from '../components/DashboardExtras'
 import { useAuth } from '../context/auth'
 import { useViewer } from '../context/viewer'
 import { supabase } from '../lib/supabase'
@@ -11,6 +12,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'))
 const CompanyDashboard = lazy(() => import('./CompanyDashboard'))
 
 const roleNames = { student: 'Student', company: 'Company', mentor: 'Mentor', admin: 'Admin' }
+const statusText = { proposed: 'Waiting for an answer', active: 'Active', completed: 'Completed', cancelled: 'Stopped' }
 // The answer that matching needs most, per role. If it's empty, the dashboard asks to finish the profile.
 const keyAnswer = {
   student: { table: 'student_profiles', column: 'learning_goals' },
@@ -135,6 +137,7 @@ function MemberDashboard() {
         </section>
       )}
       {error && <p className="alert alert-error">Could not load your matches. {error}</p>}
+      {!matchesLoading && member && profile && <DashboardExtras profile={profile} matches={matches} sessions={sessions} readOnly={Boolean(viewingAs)} />}
       {!matchesLoading && member && <section className="dashboard-metrics" aria-label="Your overview">
         <article className="metric-item"><span>{profile?.role === 'student' ? 'Mentors' : 'Students'}</span><strong>{peopleCount}</strong></article>
         <article className="metric-item"><span>Lessons</span><strong>{sessions.length}</strong></article>
@@ -150,9 +153,9 @@ function MemberDashboard() {
             <p className="eyebrow">Mentor matching</p>
             {matches.length ? <div className="overview-rows">{matches.map((match) => {
               const person = profile.role === 'student' ? match.mentor : match.student
-              return <div className="overview-row" key={match.id}><div><strong>{person?.full_name ?? 'Your match'}</strong><span className="muted">{match.status}</span></div>{match.company?.full_name && <span className="muted">{match.company.full_name}</span>}</div>
-            })}</div> : <p className="muted">No match yet. The team is working on it.</p>}
-            <Link className="text-link" to="/matching">View matching status</Link>
+              return <div className="overview-row" key={match.id}><div><strong>{person?.full_name ?? 'Your match'}</strong><span className="muted">{statusText[match.status]}</span></div>{match.company?.full_name && <span className="muted">{match.company.full_name}</span>}</div>
+            })}</div> : <p className="muted">{profile.role === 'student' ? 'No mentor yet. Choose one from your suggestions.' : 'No students yet. Students who fit you can send you a request.'}</p>}
+            <Link className="text-link" to="/matching">{profile.role === 'student' && !matches.length ? 'Choose your mentor' : 'View matching status'}</Link>
           </section>
 
           <section className="card overview-section next-session">
@@ -186,7 +189,7 @@ function MemberDashboard() {
           </section>
         </div>
       ) : profile?.role === 'company' ? (
-        <section className="workspace-grid"><article className="card workspace-card"><p className="eyebrow">Your matches</p>{matches.length ? matches.map((match) => <div className="match-row" key={match.id}><div><h2>{match.student?.full_name ?? 'Student'}</h2><p className="muted">{match.status}</p></div>{match.mentor?.full_name && <p>Mentor: {match.mentor.full_name}</p>}</div>) : <p className="muted">Matches appear here when the student has given consent.</p>}</article><section className="card stack-sm"><h2>Your account</h2><p className="muted">Company access is read-only. Messages and session details are private to each student and mentor.</p><Link to="/profile">Update profile</Link></section></section>
+        <section className="workspace-grid"><article className="card workspace-card"><p className="eyebrow">Your matches</p>{matches.length ? matches.map((match) => <div className="match-row" key={match.id}><div><h2>{match.student?.full_name ?? 'Student'}</h2><p className="muted">{statusText[match.status]}</p></div>{match.mentor?.full_name && <p>Mentor: {match.mentor.full_name}</p>}</div>) : <p className="muted">Matches appear here when the student has given consent.</p>}</article><section className="card stack-sm"><h2>Your account</h2><p className="muted">Company access is read-only. Messages and session details are private to each student and mentor.</p><Link to="/profile">Update profile</Link></section></section>
       ) : (
         <section className="empty-workspace"><span className="empty-mark" aria-hidden="true">M</span><div><h2>Your workspace is ready</h2><p className="muted">Your dashboard overview will update when you are matched.</p></div></section>
       )}

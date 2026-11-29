@@ -1,14 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { SECTORS, isFocusSector } from '../content/sectors'
 import { useAuth } from '../context/auth'
-import { api } from '../lib/api'
 import { friendlyError } from '../lib/errors'
 import { supabase, type Role } from '../lib/supabase'
 
 type Field = {
   name: string
   label: string
-  type?: 'text' | 'textarea' | 'date' | 'select' | 'keywords'
+  type?: 'text' | 'textarea' | 'date' | 'select' | 'keywords' | 'checks' | 'niches' | 'toggle'
   options?: string[]
   optionLabels?: Record<string, string>
   showWhen?: { field: string; value: string }
@@ -26,6 +26,33 @@ const helpTopics = ['Industry insight', 'Interview practice', 'CV and applicatio
 const learningTopics = ['Software development', 'JavaScript', 'Python', 'Data analysis', 'Financial analysis', 'Project management', 'Communication', 'Industry knowledge']
 const mentorTopics = [...new Set([...fieldsOfStudy, ...internshipTypes.filter((type) => type !== 'Other'), ...helpTopics, ...learningTopics])]
 
+// Structured answers for the match score (server/src/matching.js). Same lists as migration 0015.
+const sectorLabels: Record<string, string> = {
+  ict: 'ICT', engineering: 'Engineering', construction: 'Construction', logistics: 'Logistics', healthcare: 'Healthcare',
+  business: 'Business', finance: 'Finance', law: 'Law', education: 'Education', government: 'Government',
+  media: 'Media and design', hospitality: 'Hospitality', other: 'Something else',
+}
+const skillLabels = { soft: 'Soft skills (communication, how a workplace works)', hard: 'Hard skills (the tools and basics of the job)', both: 'Both' }
+const slotLabels = { weekdays: 'Weekdays', evenings: 'Evenings', weekends: 'Weekends' }
+const formatLabels = { online: 'Online', in_person: 'In person', either: 'Either is fine' }
+const regionLabels: Record<string, string> = {
+  groningen: 'Groningen', friesland: 'Friesland', drenthe: 'Drenthe', overijssel: 'Overijssel', flevoland: 'Flevoland',
+  gelderland: 'Gelderland', utrecht: 'Utrecht', 'noord-holland': 'Noord-Holland', 'zuid-holland': 'Zuid-Holland',
+  zeeland: 'Zeeland', 'noord-brabant': 'Noord-Brabant', 'limburg-nl': 'Limburg (NL)',
+  brussels: 'Brussels', flanders: 'Flanders', wallonia: 'Wallonia',
+}
+const languageLabels = { nl: 'Dutch', en: 'English', fr: 'French', de: 'German' }
+const sectorField: Field = { name: 'sector', label: 'Sector', type: 'select', options: Object.keys(sectorLabels), optionLabels: sectorLabels, required: true }
+const matchingFields: Field[] = [
+  { name: 'availability_slots', label: 'When are you free? (optional)', type: 'checks', options: Object.keys(slotLabels), optionLabels: slotLabels },
+  { name: 'meeting_format', label: 'How would you like to meet? (optional)', type: 'select', options: Object.keys(formatLabels), optionLabels: formatLabels },
+  { name: 'region', label: 'Region (optional)', type: 'select', options: Object.keys(regionLabels), optionLabels: regionLabels, hint: 'Only used to meet in person.' },
+  { name: 'languages', label: 'Languages you can mentor in (optional)', type: 'checks', options: Object.keys(languageLabels), optionLabels: languageLabels },
+]
+// Niches only for the focus sectors (client/src/content/sectors.ts); the options follow the chosen sector.
+const nicheField: Field = { name: 'niches', label: 'Your niche', type: 'niches', hint: 'Pick one or more. People in the same niche get a higher match score.' }
+const arrayFields = new Set(['availability_slots', 'languages', 'niches'])
+
 // Intake questions per role, stored in the matching *_profiles table.
 const intake: Record<Exclude<Role, 'admin'>, { table: string; fields: Field[] }> = {
   student: {
@@ -38,6 +65,8 @@ const intake: Record<Exclude<Role, 'admin'>, { table: string; fields: Field[] }>
         options: [...fieldsOfStudy, 'Other'],
         required: true,
       },
+      sectorField,
+      { ...nicheField, label: 'Your niche (optional)' },
       {
         name: 'internship_type',
         label: 'Internship type or role',
@@ -66,6 +95,8 @@ const intake: Record<Exclude<Role, 'admin'>, { table: string; fields: Field[] }>
         required: true,
         hint: 'Pick at least one. We use these to find a mentor who knows the topic.',
       },
+      { name: 'skills_help', label: 'What do you need most help with? (optional)', type: 'select', options: Object.keys(skillLabels), optionLabels: skillLabels },
+      ...matchingFields.map((field) => field.name === 'languages' ? { ...field, label: 'Languages you can be mentored in (optional)' } : field),
     ],
   },
   company: {
@@ -81,6 +112,8 @@ const intake: Record<Exclude<Role, 'admin'>, { table: string; fields: Field[] }>
   mentor: {
     table: 'mentor_profiles',
     fields: [
+      sectorField,
+      { ...nicheField, label: 'Your niches (optional)', hint: 'Pick the niches you know well. Students in the same niche get a higher match score.' },
       {
         name: 'expertise',
         label: 'What can you help students with?',
@@ -96,6 +129,10 @@ const intake: Record<Exclude<Role, 'admin'>, { table: string; fields: Field[] }>
         options: ['1–2 hours a month', '3–5 hours a month', '6–10 hours a month', 'More than 10 hours a month'],
         required: true,
       },
+      { name: 'skills_offer', label: 'What can you help with most? (optional)', type: 'select', options: Object.keys(skillLabels), optionLabels: skillLabels },
+      { name: 'max_students', label: 'Students at the same time (optional)', type: 'select', options: ['1', '2', '3', '4', '5'], hint: 'We never match you with more. If you leave it empty, we use 2.' },
+      ...matchingFields,
+      { name: 'listed', label: 'Show me to students who are looking for a mentor', type: 'toggle', hint: 'Students who fit you see your name, photo, introduction, sector, niches and why you fit. You accept or decline every request.' },
       { name: 'background', label: 'Your work experience (optional)', type: 'textarea', hint: 'For example your job, your field and how long you have worked in it.' },
     ],
   },
@@ -125,7 +162,11 @@ export default function Profile() {
       .eq('id', profile.id)
       .maybeSingle()
       .then(({ data }) => {
-        const loadedValues = { ...(data ?? {}) }
+        // Lists and numbers become text for the form; they are turned back when saving.
+        const loadedValues: Record<string, string> = Object.fromEntries(Object.entries(data ?? {}).map(([key, value]) => [
+          key,
+          Array.isArray(value) ? value.join(', ') : value === null || value === undefined ? '' : String(value),
+        ]))
         if (loadedValues.internship_start && !loadedValues.internship_start_preference) {
           loadedValues.internship_start_preference = 'specific_date'
         }
@@ -167,6 +208,12 @@ export default function Profile() {
       if (field.type === 'select' && (value === otherOption || (value && !field.options?.includes(value)))) {
         return [field.name, otherValues[field.name]?.trim() || null]
       }
+      if (arrayFields.has(field.name)) {
+        const items = (value ?? '').split(',').map((item) => item.trim()).filter(Boolean)
+        return [field.name, items.length ? items : null]
+      }
+      if (field.name === 'max_students') return [field.name, value ? Number(value) : null]
+      if (field.type === 'toggle') return [field.name, value !== 'false']
       return [field.name, value || null]
     }))
     const { error } = await supabase
@@ -206,20 +253,11 @@ export default function Profile() {
       if (data?.signedUrl) setAvatarPreview(data.signedUrl)
     }
     await refreshProfile()
-    if (profile.role === 'student' || profile.role === 'mentor') {
-      try {
-        const result = await api<{ created: number }>('/me/auto-match', { method: 'POST' })
-        setStatus(result.created
-          ? `Saved. We found ${result.created} new ${result.created === 1 ? 'match' : 'matches'} for you.`
-          : 'Saved. No match yet. We look again when new people join and when you change your topics.')
-      } catch {
-        setStatus('Saved. We could not look for a match right now. We will try again later.')
-      }
-      setSaved(true)
-      setSaving(false)
-      return
-    }
-    setStatus('Saved.')
+    setStatus(profile.role === 'student'
+      ? 'Saved. Your mentor suggestions are on the Matching page.'
+      : profile.role === 'mentor'
+        ? 'Saved. Students who fit you now see you as a suggestion.'
+        : 'Saved.')
     setSaved(true)
     setSaving(false)
   }
@@ -246,15 +284,60 @@ export default function Profile() {
     setStatus(null)
   }
 
+  const visibleFields = config.fields
+    .filter((field) => !field.showWhen || values[field.showWhen.field] === field.showWhen.value)
+    .filter((field) => field.type !== 'niches' || isFocusSector(values.sector))
+  const coreFields = visibleFields.filter((field) => field.required)
+  const optionalFields = visibleFields.filter((field) => !field.required)
+  // How complete the profile is: answered questions (switches don't count), plus the photo and introduction.
+  const countable = visibleFields.filter((field) => field.type !== 'toggle')
+  const answered = countable.filter((field) => (values[field.name] ?? '').trim() && values[field.name] !== otherOption).length
+    + (avatarPath || avatarFile ? 1 : 0) + (bio.trim() ? 1 : 0)
+  const completeness = Math.round((answered / (countable.length + 2)) * 100)
+
   return (
     <form className="card stack" onSubmit={handleSubmit}>
-      <div className="stack-sm">
+      <div className="stack-sm profile-head">
         <h1>{welcome ? 'Welcome! A few quick questions' : 'Your profile'}</h1>
+        {!welcome && (
+          <div className="completeness" aria-label={`Your profile is ${completeness}% complete`}>
+            <span className="progress-track" aria-hidden="true"><span style={{ width: `${completeness}%` }} /></span>
+            <span className="small"><strong>{completeness}%</strong> complete{completeness < 100 ? '. More answers mean better mentor suggestions.' : '. Nice work.'}</span>
+          </div>
+        )}
         <p className="muted">{welcome
           ? 'Your account is ready. Answer these so we can find you a match. It takes about two minutes.'
           : 'Your answers help us find the right match. Questions without "(optional)" are needed for matching.'}</p>
       </div>
-      {config.fields.filter((field) => !field.showWhen || values[field.showWhen.field] === field.showWhen.value).map((f) => f.type === 'keywords' ? (
+      {(() => { const renderField = (f: Field) => f.type === 'niches' ? (
+        <CheckOptions
+          key={f.name}
+          label={f.label}
+          hint={f.hint}
+          options={isFocusSector(values.sector) ? SECTORS[values.sector].niches.map((niche) => niche.id) : []}
+          labels={isFocusSector(values.sector) ? Object.fromEntries(SECTORS[values.sector].niches.map((niche) => [niche.id, niche.label])) : {}}
+          value={values[f.name] ?? ''}
+          onChange={(value) => setValues({ ...values, [f.name]: value })}
+        />
+      ) : f.type === 'toggle' ? (
+        <label key={f.name} className="toggle-field">
+          <span className="toggle-row">
+            <input type="checkbox" role="switch" checked={values[f.name] !== 'false'} onChange={(event) => setValues({ ...values, [f.name]: event.target.checked ? 'true' : 'false' })} />
+            <span>{f.label}</span>
+          </span>
+          {f.hint && <span className="field-hint">{f.hint}</span>}
+        </label>
+      ) : f.type === 'checks' ? (
+        <CheckOptions
+          key={f.name}
+          label={f.label}
+          hint={f.hint}
+          options={f.options ?? []}
+          labels={f.optionLabels ?? {}}
+          value={values[f.name] ?? ''}
+          onChange={(value) => setValues({ ...values, [f.name]: value })}
+        />
+      ) : f.type === 'keywords' ? (
         <KeywordOptions
           key={f.name}
           label={f.label}
@@ -271,6 +354,7 @@ export default function Profile() {
               <select required={f.required} value={values[f.name] && !f.options?.includes(values[f.name]) ? otherOption : values[f.name] ?? ''} onChange={(event) => {
                 const nextValues = { ...values, [f.name]: event.target.value }
                 if (f.name === 'internship_start_preference' && event.target.value !== 'specific_date') nextValues.internship_start = ''
+                if (f.name === 'sector') nextValues.niches = ''
                 setValues(nextValues)
               }}>
                 <option value="">Choose an option</option>
@@ -308,7 +392,17 @@ export default function Profile() {
           )}
           {f.hint && <span className="field-hint">{f.hint}</span>}
         </label>
-      ))}
+      )
+      // On the welcome screen only the needed questions show; the rest fold away so sign-up stays quick.
+      return <>
+        {(welcome ? coreFields : visibleFields).map(renderField)}
+        {welcome && optionalFields.length > 0 && (
+          <details className="more-questions">
+            <summary>Improve your matches <span className="muted">({optionalFields.length} optional questions)</span></summary>
+            <div className="stack">{optionalFields.map(renderField)}</div>
+          </details>
+        )}
+      </> })()}
       <section className="profile-intro-fields">
         <h2>About you (optional)</h2>
         <div className="profile-photo-picker">
@@ -324,12 +418,34 @@ export default function Profile() {
       {status && (
         <div className={`alert ${statusIsError ? 'alert-error' : 'alert-info'}`} role={statusIsError ? 'alert' : 'status'}>
           <p>{status}</p>
-          {saved && <Link className="link-button" to="/dashboard">Go to your dashboard</Link>}
+          {saved && <Link className="link-button" to={profile.role === 'student' ? '/matching' : '/dashboard'}>{profile.role === 'student' ? 'See your mentor suggestions' : 'Go to your dashboard'}</Link>}
         </div>
       )}
       <button className="btn btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save profile'}</button>
     </form>
   )
+}
+
+function CheckOptions({ label, hint, options, labels, value, onChange }: {
+  label: string
+  hint?: string
+  options: string[]
+  labels: Record<string, string>
+  value: string
+  onChange: (value: string) => void
+}) {
+  const selected = value.split(',').map((item) => item.trim()).filter(Boolean)
+  const toggle = (option: string) => onChange(options.filter((item) => item === option ? !selected.includes(item) : selected.includes(item)).join(', '))
+  return <fieldset className="keyword-picker">
+    <legend>{label}</legend>
+    {hint && <p className="field-hint">{hint}</p>}
+    <div className="keyword-options">
+      {options.map((option) => <label className="keyword-option" key={option}>
+        <input type="checkbox" checked={selected.includes(option)} onChange={() => toggle(option)} />
+        <span>{labels[option] ?? option}</span>
+      </label>)}
+    </div>
+  </fieldset>
 }
 
 function KeywordOptions({ label, hint, options, value, onChange }: {

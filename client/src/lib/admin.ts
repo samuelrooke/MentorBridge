@@ -30,14 +30,29 @@ export type AdminMatch = {
   next_session_at: string | null
   message_count: number
   last_message_at: string | null
+  match_score?: number | null
+  proposed_by?: 'student' | 'admin' | null
+  student_accepted_at?: string | null
+  mentor_accepted_at?: string | null
 }
 
-export type Suggestion = { student_id: string; mentor_id: string; keywords: string[]; student_name: string; mentor_name: string }
+export type Suggestion = {
+  student_id: string
+  mentor_id: string
+  student_name: string
+  mentor_name: string
+  // 0 to 100 (server/src/matching.js), with the reasons behind it and the answers that are still missing.
+  score: number
+  keywords: string[]
+  reasons: string[]
+  missing: string[]
+  mentor_load: number
+}
 
 export type Person = { id: string; full_name: string | null; email: string | null }
 export type Candidates = { students: Person[]; mentors: Person[]; companies: Person[] }
 
-export type WaitlistEntry = Record<string, unknown> & { id: string; role: string; email: string; name: string | null; created_at: string }
+export type WaitlistEntry = Record<string, unknown> & { id: string; role: string; email: string; name: string | null; created_at: string; has_account?: boolean }
 export type Report = {
   id: string
   reporter_id: string
@@ -63,7 +78,7 @@ export type ContactMessage = { id: string; name: string | null; email: string; m
 
 export type Overview = {
   accounts: { total: number; byRole: Record<Role, number>; unconfirmed: number; newLast7Days: number }
-  matches: { total: number; byStatus: Record<MatchStatus, number>; studentsWithoutMatch: number; mentorsWithoutMatch: number }
+  matches: { total: number; byStatus: Record<MatchStatus, number>; studentsWithoutMatch: number; mentorsWithoutMatch: number; waitingLong?: number }
   sessions: { total: number; upcoming: number; next7Days: number }
   messages: { total: number; last7Days: number }
   waitlist: {

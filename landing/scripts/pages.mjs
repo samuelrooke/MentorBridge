@@ -24,6 +24,9 @@ export const PAGES = [
   { name: 'students', file: 'students/index.html', path: '/students/', segment: 'student', cta: '#signup' },
   { name: 'mentors', file: 'mentors/index.html', path: '/mentors/', segment: 'mentor', cta: '#signup' },
   { name: 'companies', file: 'companies/index.html', path: '/companies/', segment: 'company', cta: '#signup' },
+  { name: 'ict', file: 'ict/index.html', path: '/ict/', segment: 'student', cta: '#signup' },
+  { name: 'healthcare', file: 'healthcare/index.html', path: '/healthcare/', segment: 'student', cta: '#signup' },
+  { name: 'engineering', file: 'engineering/index.html', path: '/engineering/', segment: 'student', cta: '#signup' },
   { name: 'privacy', file: 'privacy/index.html', path: '/privacy/', segment: '', cta: '/login?mode=signup' },
 ]
 

@@ -5,6 +5,7 @@ import {
   MATCH_STATUSES, downloadFile, formatDate, matchesSearch, toCsv,
   type AdminMatch, type AdminUser, type Candidates, type ContactMessage, type MatchStatus, type Overview, type Report, type Suggestion, type WaitlistEntry,
 } from '../lib/admin'
+import { nicheLabels } from '../content/sectors'
 import { api } from '../lib/api'
 import { supabase, type Profile, type Role } from '../lib/supabase'
 
@@ -12,6 +13,7 @@ const TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'users', label: 'Users' },
   { id: 'matches', label: 'Matches' },
+  { id: 'quality', label: 'Match quality' },
   { id: 'reports', label: 'Reports' },
   { id: 'waitlist', label: 'Waiting list' },
   { id: 'contact', label: 'Contact' },
@@ -89,6 +91,7 @@ export default function AdminDashboard() {
         {tab === 'overview' && <OverviewTab openTab={openTab} />}
         {tab === 'users' && <UsersTab initialFilter={searchParams.get('filter') ?? ''} />}
         {tab === 'matches' && <MatchesTab />}
+        {tab === 'quality' && <QualityTab />}
         {tab === 'reports' && <ReportsTab />}
         {tab === 'waitlist' && <WaitlistTab />}
         {tab === 'contact' && <ContactTab />}
@@ -111,6 +114,7 @@ function OverviewTab({ openTab }: { openTab: (id: TabId, extra?: Record<string, 
     { count: data.accounts.unconfirmed, text: 'accounts haven’t confirmed their email', go: () => openTab('users', { filter: 'unconfirmed' }) },
     { count: data.matches.studentsWithoutMatch, text: 'students have no open match', go: () => openTab('matches') },
     { count: data.matches.mentorsWithoutMatch, text: 'mentors have no open match', go: () => openTab('matches') },
+    { count: data.matches.waitingLong ?? 0, text: 'match requests have waited more than 5 days for an answer', go: () => openTab('matches') },
     { count: data.matches.byStatus.proposed, text: 'matches are proposed and not active yet', go: () => openTab('matches') },
     { count: data.contact.total, text: 'messages from the contact form', go: () => openTab('contact') },
   ].filter((item) => item.count > 0)
@@ -336,6 +340,40 @@ function Answers({ user }: { user: AdminUser }) {
 // Matches
 // ---------------------------------------------------------------------------
 
+const nicheSectorLabel: Record<string, string> = { ict: 'ICT', healthcare: 'Healthcare', engineering: 'Engineering' }
+
+type SupplyRow = { sector: string; students: number; mentors: number; niches: { niche: string; students: number; mentors: number }[] }
+
+// Students still looking against mentors with room, per focus sector and niche. Red where students wait without a mentor.
+function SupplyCard() {
+  const { data, error } = useAdminData<SupplyRow[]>('/admin/supply')
+  if (error) return <p className="alert alert-error" role="alert">{error}</p>
+  if (!data) return null
+  return (
+    <section className="card stack-sm admin-wide">
+      <h2>Supply and demand</h2>
+      <p className="muted small">Students still looking for a mentor, and listed mentors who still have room. Where students outnumber mentors, look for more mentors in that niche.</p>
+      <div className="supply-grid">
+        {data.map((row) => (
+          <div key={row.sector} className="supply-sector">
+            <h3>{nicheSectorLabel[row.sector] ?? row.sector} <span className="muted small">{row.students} looking · {row.mentors} with room</span></h3>
+            {row.niches.length ? (
+              <ul>
+                {row.niches.map((n) => (
+                  <li key={n.niche} className={n.students > n.mentors ? 'is-short' : undefined}>
+                    <span>{nicheLabels[n.niche] ?? n.niche}</span>
+                    <span className="supply-counts"><span title="Students looking">{n.students} students</span><span title="Mentors with room">{n.mentors} mentors</span></span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="muted small">Nobody has chosen a niche here yet.</p>}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 function MatchesTab() {
   const viewAs = useViewAs()
   const matches = useAdminData<AdminMatch[]>('/admin/matches')
@@ -403,19 +441,25 @@ function MatchesTab() {
         </form>
 
         <section className="card stack-sm">
-          <h2>Suggested by shared topics</h2>
-          <p className="muted small">Students and mentors who picked the same topics and aren’t matched yet.</p>
+          <h2>Suggested matches</h2>
+          <p className="muted small">Scored on sector, skills, topics, time and how soon the internship starts. Mentors who are full or can’t meet the student are left out. You decide.</p>
           {suggestions.loading ? <p className="muted">Looking for pairs…</p> : suggestions.data?.length ? (
             <ul className="plain-list">
               {suggestions.data.slice(0, 12).map((s) => (
                 <li key={`${s.student_id}-${s.mentor_id}`}>
-                  <span><strong>{s.student_name} with {s.mentor_name}</strong><span className="cell-sub">Shared: {s.keywords.join(', ')}</span></span>
+                  <span className="suggestion">
+                    <span className="suggestion-head"><span className="score-badge" title="Match score out of 100">{s.score}</span><strong>{s.student_name} with {s.mentor_name}</strong></span>
+                    <span className="cell-sub">{s.reasons.join(' · ')}</span>
+                    {s.mentor_load > 0 && <span className="cell-sub">Mentor already has {s.mentor_load} {s.mentor_load === 1 ? 'student' : 'students'}.</span>}
+                    {s.missing.length > 0 && <span className="cell-sub">Not filled in yet: {s.missing.join(', ')}</span>}
+                  </span>
                   <button className="btn btn-ghost btn-sm" onClick={() => void run(() => api('/admin/matches', { method: 'POST', body: JSON.stringify({ student_id: s.student_id, mentor_id: s.mentor_id, status: 'active' }) }), `Matched ${s.student_name} with ${s.mentor_name}.`)}>Match</button>
                 </li>
               ))}
             </ul>
-          ) : <p className="muted">No suggestions. They appear when a student and a mentor pick the same topics in their profiles.</p>}
+          ) : <p className="muted">No suggestions. They appear when a student and a mentor share a sector, skills or topics, and the mentor has room.</p>}
         </section>
+        <SupplyCard />
       </div>
 
       <div className="admin-filters">
@@ -427,6 +471,9 @@ function MatchesTab() {
           </select>
         </label>
         <span className="muted filter-count">{visible.length} of {matches.data?.length ?? 0}</span>
+        <button className="btn btn-ghost btn-sm" disabled={!visible.length} onClick={() => downloadFile(`mentorbridge-matches-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(visible, MATCH_COLUMNS))}>
+          Export CSV
+        </button>
       </div>
       {matches.loading ? <p className="muted">Loading matches…</p> : matches.error ? <p className="alert alert-error" role="alert">Could not load matches. {matches.error}</p> : (
         <div className="table-scroll">
@@ -435,7 +482,11 @@ function MatchesTab() {
             <tbody>
               {visible.map((m) => (
                 <tr key={m.id}>
-                  <td><strong>{m.student_name}</strong><span className="cell-sub">with {m.mentor_name}</span></td>
+                  <td>
+                    <strong>{m.student_name}</strong><span className="cell-sub">with {m.mentor_name}</span>
+                    {m.match_score != null && <span className="cell-sub">Score {m.match_score}{m.proposed_by === 'student' ? ' · chosen by the student' : m.proposed_by === 'admin' ? ' · made by the team' : ''}</span>}
+                    {m.status === 'proposed' && <span className="cell-sub waiting-note">Waiting for {!m.mentor_accepted_at && !m.student_accepted_at ? 'both' : !m.mentor_accepted_at ? 'the mentor' : 'the student'} since {formatDate(m.created_at)}</span>}
+                  </td>
                   <td>
                     <select aria-label={`Company for ${m.student_name}`} value={m.company_id ?? ''} onChange={(e) => void run(() => api(`/admin/matches/${m.id}`, { method: 'PATCH', body: JSON.stringify({ company_id: e.target.value || null }) }), 'Company changed.')}>
                       <option value="">None</option>
@@ -482,6 +533,48 @@ const reasonLabel: Record<Report['reason'], string> = {
   spam: 'Spam or advertising',
   safety: 'Feels unsafe',
   other: 'Something else',
+}
+
+// ---------------------------------------------------------------------------
+// Match quality: did higher scores lead to better sessions? Use it to adjust the weights in server/src/matching.js.
+// ---------------------------------------------------------------------------
+
+type QualityBand = { label: string; matches: number; declined: number | null; sessions: number; reviews: number; averageRating: number | null; noShows: number | null; enough: boolean }
+type Quality = { bands: QualityBand[]; unscored: number; byOrigin: { student: number; admin: number } }
+
+function QualityTab() {
+  const { data, error, loading } = useAdminData<Quality>('/admin/match-quality')
+  if (error) return <p className="alert alert-error" role="alert">{error}</p>
+  if (loading || !data) return <div className="skeleton-list" aria-label="Loading"><span /><span /><span /></div>
+  const total = data.bands.reduce((sum, band) => sum + band.matches, 0)
+  const percent = (value: number | null) => (value === null ? '–' : `${value}%`)
+  return (
+    <>
+      <section className="card stack-sm">
+        <h2>Match quality</h2>
+        <p className="muted small">Matches grouped by the score they were made with, and how they turned out. If higher scores don’t lead to better ratings and fewer no-shows, the weights need to change. With fewer than 10 matches in a group, treat the numbers as a first impression, not a result.</p>
+        <p className="small">{total} scored {total === 1 ? 'match' : 'matches'} · {data.byOrigin.student} chosen by students · {data.byOrigin.admin} made by the team · {data.unscored} older matches without a score</p>
+      </section>
+      <div className="table-scroll card">
+        <table className="admin-table">
+          <thead><tr><th>Score</th><th>Matches</th><th>Declined</th><th>Sessions held</th><th>Reviews</th><th>Average rating</th><th>No-shows</th></tr></thead>
+          <tbody>
+            {data.bands.map((band) => (
+              <tr key={band.label}>
+                <td><span className="score-badge">{band.label}</span>{!band.enough && band.matches > 0 && <span className="cell-sub">Too few to tell</span>}</td>
+                <td>{band.matches}</td>
+                <td>{percent(band.declined)}</td>
+                <td>{band.sessions}</td>
+                <td>{band.reviews}</td>
+                <td>{band.averageRating === null ? '–' : <span className="rating-cell"><span className="rating-bar" style={{ width: `${band.averageRating * 20}%` }} />{band.averageRating} / 5</span>}</td>
+                <td>{percent(band.noShows)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
 }
 
 function ReportsTab() {
@@ -576,6 +669,11 @@ function ReportsTab() {
 // Waiting list
 // ---------------------------------------------------------------------------
 
+const MATCH_COLUMNS = [
+  'created_at', 'status', 'student_name', 'mentor_name', 'company_name', 'match_score', 'proposed_by',
+  'student_accepted_at', 'mentor_accepted_at', 'session_count', 'next_session_at', 'message_count', 'last_message_at',
+]
+
 const WAITLIST_COLUMNS = [
   'created_at', 'role', 'name', 'email', 'company', 'job_title', 'sector', 'company_size', 'interest', 'age_range', 'hours_per_month',
   'availability', 'skills_help', 'has_placement', 'applications_sent', 'help_wanted', 'needed_by', 'utm_source', 'utm_medium',
@@ -591,8 +689,10 @@ function WaitlistTab() {
   const { data, error, loading, reload } = useAdminData<WaitlistEntry[]>('/admin/waitlist')
   const [segment, setSegment] = useState('')
   const [query, setQuery] = useState('')
+  const [onlyWithout, setOnlyWithout] = useState(false)
   const [status, setStatus] = useState<{ text: string; error?: boolean } | null>(null)
-  const rows = (data ?? []).filter((r) => (!segment || r.role === segment)
+  const withAccount = (data ?? []).filter((r) => r.has_account).length
+  const rows = (data ?? []).filter((r) => (!segment || r.role === segment) && (!onlyWithout || !r.has_account)
     && matchesSearch(query, r.name, r.email, String(r.utm_source ?? ''), String(r.referrer ?? ''), String(r.company ?? '')))
 
   async function remove(entry: WaitlistEntry) {
@@ -616,7 +716,8 @@ function WaitlistTab() {
             {Object.entries(segmentLabel).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
           </select>
         </label>
-        <span className="muted filter-count">{rows.length} of {data?.length ?? 0}</span>
+        <label className="checkbox-inline"><input type="checkbox" checked={onlyWithout} onChange={(e) => setOnlyWithout(e.target.checked)} />Only people without an account</label>
+        <span className="muted filter-count">{rows.length} of {data?.length ?? 0} · {withAccount} already have an account</span>
         <button className="btn btn-ghost btn-sm" disabled={!rows.length} onClick={() => downloadFile(`mentorbridge-waiting-list-${new Date().toISOString().slice(0, 10)}.csv`, toCsv(rows, WAITLIST_COLUMNS))}>
           Export CSV
         </button>
@@ -631,7 +732,7 @@ function WaitlistTab() {
                 <tr key={r.id}>
                   <td>{formatDate(r.created_at, true)}</td>
                   <td>{roleLabel[r.role] ?? r.role}</td>
-                  <td><strong>{r.name || '–'}</strong><a className="cell-sub" href={`mailto:${r.email}`}>{r.email}</a></td>
+                  <td><strong>{r.name || '–'}</strong>{r.has_account && <span className="pill pill-good">Has an account</span>}<a className="cell-sub" href={`mailto:${r.email}`}>{r.email}</a></td>
                   <td className="cell-details">
                     {(DETAIL_KEYS[r.role] ?? []).filter((key) => r[key] !== null && r[key] !== undefined && r[key] !== '').map((key) => (
                       <span key={key}><span className="muted">{key.replace(/_/g, ' ')}:</span> {Array.isArray(r[key]) ? (r[key] as string[]).join(', ') : String(r[key])}</span>

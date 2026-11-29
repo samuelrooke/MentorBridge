@@ -4,7 +4,26 @@ All notable changes to MentorBridge. The format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-29
+
 ### Added
+- Match score: suggestions pass filters first (the mentor has room, online or in person fits, same region for in person, a shared language) and get a score from 0 to 100 for sector (30), niche (15, half for a related niche), skills (15), shared topics with synonyms (15), shared free time (15) and how soon the internship starts (10). The weights are starting guesses. Migration 0015 adds sector, soft or hard skills, free time, meeting format, region, languages and, for mentors, how many students at the same time (default 2).
+- Niches for ICT, healthcare and engineering (for example backend, nursing, mechanical) in the profiles and the score. Migration 0016.
+- Students choose their mentor: the Matching page shows their top 3 mentors with photo, niches, score and reasons. The mentor accepts or declines; a match is active once both have accepted. Mentors can switch off being suggested. Every match keeps the score and reasons it was made with.
+- Admin "Match quality" tab: matches grouped by score, with declines, sessions held, average rating and no-shows per group, to check and adjust the weights.
+- Learn in the platform: a page per focus sector (ICT, healthcare, engineering) with niches, internship and learning tips, learning links (such as LeetCode for ICT) filtered by niche, and step-by-step guides you can tick off. A Guides page with the mentor guide and a walkthrough per role.
+- A short first-time tour per role, which can be started again from Learn and Guides.
+- Public sector pages on mentorbridge.nl: `/ict/`, `/healthcare/` and `/engineering/` (and in Dutch), linked from a new front page section and the footer.
+- Waiting list answers (sector, skills, free time, hours) start the profile when that person creates an account. The admin Waiting list tab shows who already has an account and can show only people without one.
+- Dashboard for students and mentors: alerts for match requests, a "Getting started" checklist, a card for their sector under Learn, and for mentors how many students they have out of their maximum.
+- Profile: a completeness meter. On the welcome screen the optional questions fold into "Improve your matches", so sign-up stays short.
+- Internship leads: mentors can send a lead straight into the conversation with their student. Each person can search 30 times an hour, to protect the Adzuna quota.
+- Admin: supply and demand per sector and niche (students still looking against mentors with room), CSV export of matches with score and who proposed them, "waiting for" notes on proposed matches, and requests waiting more than 5 days under "needs attention".
+- A "page not found" page, a crash screen with a reload button (for example after a new version goes live), a "Skip to content" link, and focus moves to the new page after navigation.
+- Security headers on every API answer (no sniffing, no framing, no caching of personal data).
+- `docs/matching.md` explains the filters, the score, who decides and how to tune the weights.
+- A fresher look for the platform: page transitions, cards that rise in and lift on hover, shimmering loading placeholders, an animated menu line, a score meter and a new dashboard header. Nothing moves with "reduce motion" on.
+- Internship leads for mentors and admins (`/internships`): recent internships in the Netherlands or Belgium by sector keywords and place, from the Adzuna job search API. Keywords per sector can be changed per search. Needs `ADZUNA_APP_ID` and `ADZUNA_APP_KEY` on the server. Not shown to students: MentorBridge is not a job board.
 - Messages works like a messenger: every group of messages shows the sender's photo, name and role (Student, Mentor, MentorBridge team); pictures (pick, paste or drag in; tap to enlarge); replies with a quote; emoji reactions; edit or delete your own message within an hour; "Sent" and "Seen"; "online now" and "typing…"; a "New messages" divider; older messages load as you scroll up, with "Jump to latest"; search in a conversation; clickable links; unread count in the browser tab; optional desktop notifications. Migration 0013.
 - Report a message or a person from the conversation. The database stores a copy of the reported message. Admins get a Reports tab (resolve, team note, delete the message, stop the match, delete the account) and can delete any message.
 - Session reviews: after a session, the student and the mentor each say whether it took place, rate it 1 to 5 and say what went well and what could be better. Both of them and the team can read the reviews. Admin overview shows the number, average and no-shows. Migration 0014.
@@ -41,6 +60,8 @@ All notable changes to MentorBridge. The format follows [Keep a Changelog](https
 - The header and footer logo is a 112 px version (8 KB instead of 293 KB), with proper 32 px and 180 px favicons.
 
 ### Changed
+- mentorbridge.nl forwards `/learn` (and its pages) and `/internships` to the platform, like the other app pages (`landing/vercel.json`). Without this they would give a 404 on the live site.
+- Automatic matching after saving a profile is gone. Before, every shared topic created an active match, so a student could get several mentors and a mentor any number of students. Now students choose from their suggestions, and the team can still match by hand.
 - Privacy fix (migration 0014): companies could read the profiles of the student and mentor in their matches without the student's consent. They now need the same consent as for the match.
 - The privacy statement covers pictures, editing and deleting messages, reports, session reviews, online and typing status, and what a company sees.
 - Account creation no longer sends a confirmation email, which avoids Supabase's limit of a few emails an hour ("too many attempts"). Email addresses are therefore not verified; turn verification back on after setting up custom SMTP.

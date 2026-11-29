@@ -54,7 +54,11 @@
       "destination": "https://client-seven-blush-72.vercel.app/app-assets/:file*"
     },
     {
-      "source": "/:page(login|reset-password|dashboard|matching|schedule|messages|profile|account|admin)",
+      "source": "/:page(login|reset-password|dashboard|matching|schedule|messages|profile|account|admin|learn|internships)",
+      "destination": "https://client-seven-blush-72.vercel.app/index.html"
+    },
+    {
+      "source": "/learn/:rest*",
       "destination": "https://client-seven-blush-72.vercel.app/index.html"
     },
     {

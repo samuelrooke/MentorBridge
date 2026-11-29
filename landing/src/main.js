@@ -474,7 +474,7 @@ window.matchMedia('(min-width: 64rem)').addEventListener('change', (event) => {
 // Blocks already on screen when the page opens are left alone, so nothing flickers.
 const REVEAL = [
   '.section-head', '.section .h2', '.audience', '.features li', '.how-photo', '.next-steps',
-  '.faq details', '.form-card', '.contrast-pain', '.contrast-gain', '.mockup-panel', '.avatar',
+  '.faq details', '.form-card', '.contrast-pain', '.contrast-gain', '.mockup-panel', '.avatar', '.learn-link',
 ].join(', ')
 if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
   const observer = new IntersectionObserver((entries) => {
